@@ -6,6 +6,7 @@ extends Node3D
 ## the PS1's VRAM elsewhere. Light: a sun with shadows (the characters' sprites cast theirs), ambient light, SSAO.
 ##
 ## Command line (after --): map=4 | boot=1 | card=<memory card image> slot=<N>  games=<folder> pack=<folder> hd=1 light=1
+##   sprites=0 (F3's "scenery only": the pack's pictures everywhere but on the sprites; else the player's last choice of F3)
 ##   root=<folder> (what relative locations are under; by default the xeno_port folder: games weltall/Games, saves
 ##   out/saves/game, states out/states, alias_index out/alias/sprite_alias_index.bin, alias_table
 ##   data/sprite_alias_table.csv, movies out/movies)
@@ -277,6 +278,12 @@ var movie_shown := -1
 var cover_taken := 0
 var lit := true
 var hd := true
+## F3 goes round all HD -> scenery only -> off: "scenery only" keeps the pack's pictures for the scenery, models, portraits
+## and HUD and draws the sprites (the characters, a battle's figures) in their original texels (FDrawOptions::bHdSprites).
+## Kept in user://settings.cfg when F3 is pressed (display/hd: 2 all, 1 scenery only, 0 off); hd=0|1 and sprites=0|1 on the
+## command line override it; runs with a script, a shot or quit_after take those or all HD, never the player's saved choice.
+var hd_sprites := true
+const HD_NAMES := ["выкл", "окружение", "вкл"]
 var blob := true
 ## F7, the shell's brightening of dark places (the game's own picture is that dark: its night textures and colours, measured
 ## out/fix_1115/C): over the whole game picture (the 3D scene and the game's 2D layer; not the shell's own lines), a curve
@@ -396,6 +403,10 @@ const UI_EN := {
 	"слабо": "weak",
 	"сильнее": "stronger",
 	"как в игре": "as in the game",
+	"окружение": "scenery",
+	"HD-текстуры (F3): все": "HD textures (F3): all",
+	"HD-текстуры (F3): только окружение, персонажи в исходных пикселях": "HD textures (F3): scenery only, the characters in their original pixels",
+	"HD-текстуры (F3): выкл": "HD textures (F3): off",
 	"Xenogears (Godot)   текст: %s   F2 свет: %s   F3 HD: %s   F7 тёмное: %s   F8 вспышки: %s   F11 экран": "Xenogears (Godot)   text: %s   F2 light: %s   F3 HD: %s   F7 dark places: %s   F8 flashes: %s   F11 full screen",
 	"Xenogears (Godot): игра не запустилась": "Xenogears (Godot): the game could not start",
 	# The game that could not start.
@@ -521,6 +532,13 @@ func _ready() -> void:
 	_choose_ui(args, core.language())
 	disc_played = translation if not translation.is_empty() else "USA disc 1 in " + games
 	hd = args.get("hd", "1") == "1"
+	hd_sprites = args.get("sprites", "1") != "0"
+	if not args.has("hd") and not args.has("sprites") and not unattended:
+		var kept := ConfigFile.new()
+		if kept.load(SETTINGS_FILE) == OK:
+			var level := clampi(int(kept.get_value("display", "hd", 2)), 0, HD_NAMES.size() - 1)
+			hd = level > 0
+			hd_sprites = level == 2
 	lit = args.get("light", "1") == "1"
 	blob = args.get("blob", "1") == "1"
 	pack_path = _from_root(args.get("pack", PACK))
@@ -536,7 +554,8 @@ func _ready() -> void:
 			push_warning("xeno: " + pack_error + ": the original's pictures")
 			hd = false
 			pack_missing = true
-	core.set_options(hd, blob or not lit, lit)
+	core.set_options(hd, blob or not lit, lit, hd_sprites)
+	print("xeno: hd %s, sprites from the pack %s" % [hd, hd_sprites])
 	if error.is_empty():
 		# The game's own saves (the File screen's, the title's Continue), never the user's memory card copies.
 		# saves=<folder> (for checks): another store than the player's.
@@ -907,6 +926,9 @@ func _process(delta: float) -> void:
 		elif action == "flash":
 			# F8 pressed (for checks: the level kept for the next start).
 			_next_flash()
+		elif action == "hd":
+			# F3 pressed (for checks: the look kept for the next start).
+			_next_hd()
 		elif action == "ui":
 			# The F1 panel's language button pressed (for checks: the language kept for the next start).
 			_set_ui("en" if ui_lang == "ru" else "ru", true)
@@ -1613,10 +1635,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			lit = not lit
 			_apply_options()
 		KEY_F3:
-			hd = not hd
-			if hd and not pack_read:
-				_read_pack()
-			_apply_options()
+			_next_hd()
 		KEY_F5:
 			_save_state()
 		KEY_F6:
@@ -1826,7 +1845,7 @@ func _frame_report() -> void:
 	# The disc in the drive (the second once the story or a save of it took it) and one the game waits on, if any.
 	lines.append("drive: disc %d (%s, %s)%s" % [int(before.get("drive_disc", 0)), before.get("drive_disc_id", ""), String(before.get("drive_disc_file", "")).replace("/", "\\"),
 		"; waiting on disc %d, not found in %s" % [int(before.get("disc_wanted", 0)), before.get("disc_wanted_folder", "")] if int(before.get("disc_wanted", 0)) > 0 else ""])
-	lines.append("settings: hd %s (pack %s, %d pictures, by content %s), light %s, dark places brightened %d (%s, F7), battle flashes %d (%s, F8), turbo %d (Tab adds x%d), hd_sync %s, palette hold %s, shell language %s (from %s)" % [hd, pack_path, core.pack_pictures(), alias_found if alias_on else "off", lit,
+	lines.append("settings: hd %s, sprites from the pack %s (F3 %s; pack %s, %d pictures, by content %s), light %s, dark places brightened %d (%s, F7), battle flashes %d (%s, F8), turbo %d (Tab adds x%d), hd_sync %s, palette hold %s, shell language %s (from %s)" % [hd, hd_sprites, HD_NAMES[_hd_level()], pack_path, core.pack_pictures(), alias_found if alias_on else "off", lit,
 		dark_level, DARK_NAMES[dark_level], flash_level, FLASH_NAMES[flash_level], turbo_rate, TURBO_KEY_RATE, hd_sync, "on" if core.palette_hold() else "off (palhold=0)", ui_lang, ui_from])
 	lines.append("shot.png: the window as shown, %d x %d; pictures still loading %d, primitives drawn from VRAM while their picture loads %d (info.waiting)" % [shot.get_width(), shot.get_height(), still_loading, int(before.get("waiting", 0))])
 	lines.append("shot_plain.png: %s" % ("the same frame with the pack, the light and the brightening of dark places off (F3, F2, F7), set back after" if hd_was or lit_was or dark_was > 0 else "the pack and the light were off already: the same picture"))
@@ -2002,7 +2021,7 @@ func _read_pack() -> String:
 
 ## Light and pack switched: the shaders are made anew (whether they take light is in their code), the frame drawn again.
 func _apply_options() -> void:
-	core.set_options(hd, blob or not lit, lit)
+	core.set_options(hd, blob or not lit, lit, hd_sprites)
 	shaders.clear()
 	materials.clear()
 	var unlit: bool = core.info().get("unlit", false)
@@ -2014,7 +2033,7 @@ func _apply_options() -> void:
 
 func _show_title() -> void:
 	_set_title(_t("Xenogears (Godot)   текст: %s   F2 свет: %s   F3 HD: %s   F7 тёмное: %s   F8 вспышки: %s   F11 экран") % [core.language().to_upper(),
-		_t("вкл" if lit else "выкл"), _t("вкл" if hd else "выкл"), _t(DARK_NAMES[dark_level]), _t(FLASH_NAMES[flash_level])])
+		_t("вкл" if lit else "выкл"), _t(HD_NAMES[_hd_level()]), _t(DARK_NAMES[dark_level]), _t(FLASH_NAMES[flash_level])])
 
 
 ## The window's title, printed when it changes (for checks of the shell's language).
@@ -2111,6 +2130,27 @@ func _next_dark() -> void:
 	settings.set_value("display", "dark", dark_level)
 	var error := settings.save(SETTINGS_FILE)
 	_show_note(_t("Тёмные места светлее (F7): ") + _t(DARK_NAMES[dark_level]) + ("" if error == OK else _t(" (не запомнено: ошибка %d)") % error))
+
+
+## F3's level: 2 all HD, 1 scenery only (the sprites in their original texels), 0 off.
+func _hd_level() -> int:
+	return 0 if not hd else 2 if hd_sprites else 1
+
+
+## F3: all HD -> scenery only -> off -> all HD, kept for the next start.
+func _next_hd() -> void:
+	var level := (_hd_level() + HD_NAMES.size() - 1) % HD_NAMES.size()
+	hd = level > 0
+	hd_sprites = level == 2
+	if hd and not pack_read:
+		_read_pack()
+	_apply_options()
+	var settings := ConfigFile.new()
+	settings.load(SETTINGS_FILE)
+	settings.set_value("display", "hd", level)
+	var error := settings.save(SETTINGS_FILE)
+	var notes := ["HD-текстуры (F3): выкл", "HD-текстуры (F3): только окружение, персонажи в исходных пикселях", "HD-текстуры (F3): все"]
+	_show_note(_t(notes[level]) + ("" if error == OK else _t(" (не запомнено: ошибка %d)") % error))
 
 
 ## F8: the battle flashes' next level (as in the game -> weak -> off -> as in the game), kept for the next start.

@@ -63,7 +63,7 @@ You need Windows 10 or 11 and a video card with Vulkan or DirectX 12. Nothing ha
 | Tab (hold) | the game runs 4 times faster |
 | F1 | cheat panel |
 | F2 | light and shadows on / off |
-| F3 | HD textures on / off |
+| F3 | HD textures: all / scenery only (the characters in their original pixels) / off |
 | F4 | win the current battle |
 | F5 / F9 | quick save / quick load |
 | F6 | frame report (a screenshot, the frame's data and a save in the `reports` folder) |

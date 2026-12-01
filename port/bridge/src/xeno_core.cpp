@@ -343,9 +343,9 @@ namespace godot
 		return Session.PackPictures();
 	}
 
-	void XenoCore::set_options(bool hd, bool original_shadows, bool soft_shadows)
+	void XenoCore::set_options(bool hd, bool original_shadows, bool soft_shadows, bool hd_sprites)
 	{
-		Session.SetOptions({hd, original_shadows, soft_shadows});
+		Session.SetOptions({hd, original_shadows, soft_shadows, hd_sprites});
 	}
 
 	String XenoCore::enter_field(int map)
@@ -1030,7 +1030,7 @@ namespace godot
 		ClassDB::bind_method(D_METHOD("open_messages"), &XenoCore::open_messages);
 		ClassDB::bind_method(D_METHOD("set_pack", "folder"), &XenoCore::set_pack);
 		ClassDB::bind_method(D_METHOD("pack_pictures"), &XenoCore::pack_pictures);
-		ClassDB::bind_method(D_METHOD("set_options", "hd", "original_shadows", "soft_shadows"), &XenoCore::set_options);
+		ClassDB::bind_method(D_METHOD("set_options", "hd", "original_shadows", "soft_shadows", "hd_sprites"), &XenoCore::set_options, DEFVAL(true));
 		ClassDB::bind_method(D_METHOD("page_image", "key"), &XenoCore::page_image);
 		ClassDB::bind_method(D_METHOD("texel_kinds", "key"), &XenoCore::texel_kinds);
 		ClassDB::bind_method(D_METHOD("enter_field", "map"), &XenoCore::enter_field);

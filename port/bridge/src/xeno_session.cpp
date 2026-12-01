@@ -2585,7 +2585,7 @@ namespace Xeno
 			{
 				NoteSpritePalettes(Vram, Page, Clut, U0, V0, Wide, High);
 			}
-			const FHdHit* Hit = Options.bHd && !Pack.empty() && U0 >= 0 && V0 >= 0 && U0 < 256 && V0 < 256
+			const FHdHit* Hit = Options.bHd && (Options.bHdSprites || !bSprite) && !Pack.empty() && U0 >= 0 && V0 >= 0 && U0 < 256 && V0 < 256
 				? &Cached(Hits, Vram, Page, Clut, U0, V0, Wide, High, bSprite) : nullptr;
 			// A 2D primitive without its texel range may end at its last texel (a polygon's corners) or one past it (a sprite's
 			// right and bottom edges): the region to the last texel reaches a texel past the upload in the second case, so the
@@ -6910,6 +6910,10 @@ namespace Xeno
 		if (!I.Options.bHd || I.Pack.empty())
 		{
 			Out += "The pack is off (F3) or not read: everything is drawn from VRAM, the list below is every upload drawn.\n";
+		}
+		else if (!I.Options.bHdSprites)
+		{
+			Out += "F3 is on \"scenery only\": the sprites' pieces are drawn from VRAM on purpose, each listed below.\n";
 		}
 		const FFrameInfo Shown = Info();
 		char Line[512];

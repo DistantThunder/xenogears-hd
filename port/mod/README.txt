@@ -52,7 +52,8 @@ Language: the mod's own lines (the F1 panel, the notes over the game, the window
       in the game (the choice is remembered); Play.cmd ui=en or Play.cmd ui=ru sets it for one run.
 Tab — hold: the game runs 4 times faster (battles, walking; movies and menus stay as they are).
 F4  — win the current battle.
-F2  — light and shadows on/off;  F3 — HD textures on/off;  F11 — full screen / window.
+F2  — light and shadows on/off;  F11 — full screen / window.
+F3  — HD textures: all / scenery only (the characters in their original pixels) / off (the choice is remembered).
 F7  — dark places brighter: off / weak / stronger ("weak" by default, the choice is remembered).
 F8  — battle flashes (the whole screen lights up as a blow or a Deathblow lands): as in the game / weak / off
       ("as in the game" by default, the choice is remembered).

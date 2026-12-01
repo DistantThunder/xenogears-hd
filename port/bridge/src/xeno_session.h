@@ -205,6 +205,11 @@ namespace Xeno
 		bool bOriginalShadows = true;
 		/** Those shadows as soft dark ellipses where the game puts them (depth 5 in C0, Uv 0-1 across), not its texels. */
 		bool bSoftShadows = false;
+		/**
+		 * The sprites' pieces (the characters on the field and the world map, a battle's figures) from the pack too; off:
+		 * their original texels, the scenery, models, portraits and HUD still from the pack (F3's "scenery only").
+		 */
+		bool bHdSprites = true;
 	};
 
 	/** What a frame says about itself, for checks and the window title. */
