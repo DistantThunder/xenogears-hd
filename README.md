@@ -28,7 +28,7 @@ Unpack the archive anywhere. A folder named `XenogearsHD` appears — that is th
 
 ### Step 2. Download the HD pack
 
-Download `XenogearsHD_pack.zip` (9.8 GB) from [Google Drive](https://drive.google.com/file/d/1YDdp8Z_BPnRCgyAuMYRyH30flTckT9Gc/view?usp=sharing). It is not on GitHub: it is too big.
+Download `XenogearsHD_pack.zip` (9.8 GB): [direct link](https://pub-7ca2f046a4e84bbf8186e1c2ee412ace.r2.dev/XenogearsHD_pack.zip), or the mirror on [Google Drive](https://drive.google.com/file/d/1YDdp8Z_BPnRCgyAuMYRyH30flTckT9Gc/view?usp=sharing) (Drive stops downloads for a day when a file is downloaded too often). It is not on GitHub: it is too big.
 
 The archive holds one folder, `pack`. Put it inside the `XenogearsHD` folder from step 1. It should look like this:
 

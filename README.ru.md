@@ -28,7 +28,7 @@ English: [README.md](README.md)
 
 ### Шаг 2. Скачайте HD-пак
 
-Скачайте `XenogearsHD_pack.zip` (9,8 ГБ) с [Google Диска](https://drive.google.com/file/d/1YDdp8Z_BPnRCgyAuMYRyH30flTckT9Gc/view?usp=sharing). На GitHub его нет: он слишком большой.
+Скачайте `XenogearsHD_pack.zip` (9,8 ГБ): [прямая ссылка](https://pub-7ca2f046a4e84bbf8186e1c2ee412ace.r2.dev/XenogearsHD_pack.zip) или зеркало на [Google Диске](https://drive.google.com/file/d/1YDdp8Z_BPnRCgyAuMYRyH30flTckT9Gc/view?usp=sharing) (Диск на сутки закрывает скачивание, если файл качают слишком часто). На GitHub его нет: он слишком большой.
 
 В архиве одна папка `pack`. Положите её внутрь папки `XenogearsHD` из шага 1. Должно получиться так:
 
