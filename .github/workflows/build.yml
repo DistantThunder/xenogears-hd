@@ -1,0 +1,126 @@
+name: build
+
+# Linux is built on every push and pull request; the Windows build is run from "Run workflow"
+# (targets: windows or both), because it needs a Windows runner and is slower. Choosing
+# "linux" builds only Linux: the same tree, no Windows job.
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: What to build
+        type: choice
+        options: [both, linux, windows]
+        default: both
+  push:
+    branches: [main, 'linux*']
+  pull_request:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  WELTALL_REPO: https://github.com/Roman215/Weltall.git
+  WELTALL_COMMIT: 03452af61707b574c310cad2ba057d3577d10a30
+  WELTALL_TREE: e9ca8c6fcd40e023a0bfdfd3a039c343bcb66e9a
+  GODOT_CPP_REPO: https://github.com/godotengine/godot-cpp.git
+  GODOT_CPP_BRANCH: godot-4.5-stable
+
+jobs:
+  linux:
+    name: Linux x86_64
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.targets == 'linux' || inputs.targets == 'both' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3
+
+      - name: Fetch the pinned sources
+        run: |
+          set -euo pipefail
+          git clone --branch v1.0.3 "$WELTALL_REPO" port/weltall
+          git -C port/weltall checkout "$WELTALL_COMMIT"
+          git -C port/weltall -c user.name=ci -c user.email=ci@example.invalid am "$GITHUB_WORKSPACE"/port/patches/weltall/*.patch
+          test "$(git -C port/weltall rev-parse HEAD^{tree})" = "$WELTALL_TREE"
+          git clone --depth 1 --branch "$GODOT_CPP_BRANCH" "$GODOT_CPP_REPO" port/bridge/godot-cpp
+          git -C port/bridge/godot-cpp rev-parse HEAD
+
+      - name: Configure
+        run: |
+          cmake -S port/bridge -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DXENO_BIN="$PWD/stage/bin"
+
+      - name: Build (bridge, tools, disc checker)
+        run: cmake --build build --parallel "$(nproc)"
+
+      - name: Check the ELF artifact
+        run: |
+          set -euo pipefail
+          file stage/bin/libxeno_bridge.so
+          nm -D --defined-only stage/bin/libxeno_bridge.so | grep -q ' T xeno_library_init'
+          readelf -d stage/bin/libxeno_bridge.so | grep NEEDED
+          ceiling=$(readelf --version-info stage/bin/libxeno_bridge.so | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -Vu | tail -n 1)
+          echo "glibc ceiling: $ceiling"
+          test "$(printf '%s\n' "$ceiling" 'GLIBC_2.39' | sort -Vu | tail -n 1)" = "GLIBC_2.39"
+          ./build/xeno_check > /dev/null 2>&1 || test $? -eq 3
+
+      - name: Stage the binaries
+        run: |
+          mkdir -p stage/bin
+          cp build/session_smoke build/pack_sweep build/sound_smoke build/xeno_check stage/bin/
+          ls -l stage/bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xenogears-hd-linux-x86_64
+          path: stage/bin
+          if-no-files-found: error
+
+  windows:
+    name: Windows x64
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.targets == 'windows' || inputs.targets == 'both') }}
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      CL: /MP
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the pinned sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --branch v1.0.3 "$WELTALL_REPO" port/weltall
+          git -C port/weltall checkout "$WELTALL_COMMIT"
+          git -C port/weltall -c user.name=ci -c user.email=ci@example.invalid am "$GITHUB_WORKSPACE"/port/patches/weltall/*.patch
+          test "$(git -C port/weltall rev-parse HEAD^{tree})" = "$WELTALL_TREE"
+          git clone --depth 1 --branch "$GODOT_CPP_BRANCH" "$GODOT_CPP_REPO" port/bridge/godot-cpp
+
+      - name: Configure
+        run: cmake -S port/bridge -B build -G "Visual Studio 17 2022" -A x64 -DXENO_BIN="$PWD/stage/bin"
+
+      - name: Build (bridge, tools, disc checker)
+        run: cmake --build build --config Release --parallel
+
+      - name: Stage the binaries
+        run: |
+          mkdir stage/bin -Force
+          Copy-Item build/Release/*.exe stage/bin/ -ErrorAction SilentlyContinue
+          Copy-Item build/Release/xeno_bridge.dll stage/bin/
+          Get-ChildItem stage/bin
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xenogears-hd-windows-x64
+          path: stage/bin
+          if-no-files-found: error

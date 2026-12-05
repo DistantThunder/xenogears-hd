@@ -108,3 +108,18 @@ podman run --rm --network=none --userns=keep-id -v "$PWD:/src:ro" -v "$PWD/out:/
 
 Check the result with `readelf --version-info` (the release built this way needs at most
 `GLIBC_2.39`) and `nm -D` (it exports `xeno_library_init`).
+## Continuous integration
+
+`.github/workflows/build.yml` builds this port on GitHub's runners. A push or pull request builds
+**Linux x86_64** (Ubuntu 24.04, GCC 13, the same ABI floor as the release) and uploads the bridge and
+headless tools as an artifact. The Windows build is run by hand from **Actions → build → Run
+workflow**, with `targets`:
+
+- `linux` - Linux only (the same as a push);
+- `windows` - the MSVC build only;
+- `both` - the two jobs.
+
+Both jobs clone and patch the same pinned sources and check the patched Weltall tree
+(`e9ca8c6f…`) before compiling, so a workflow run never drifts from what was tested. Locally, "Linux
+only" is the default build; `-DXENO_BUILD_BRIDGE=OFF` instead builds just the Godot-free headless
+tools.
