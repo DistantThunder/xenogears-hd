@@ -5,34 +5,72 @@ project(XenoBridge LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Every static library that ends up inside the shared extension must be position independent on ELF.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-add_subdirectory(godot-cpp)
+# The GDExtension needs godot-cpp; the headless tools (session_smoke, sweeps) do not.
+option(XENO_BUILD_BRIDGE "Build the Godot GDExtension (needs bridge/godot-cpp)" ON)
+
+# The core's own language rules (weltall/Tests/CMakeLists.txt): no exceptions, no RTTI, warnings as errors.
+# No RTTI stays the core's own (and the session's, which only talks to it): godot-cpp's classes need RTTI
+# (Wrapped uses dynamic_cast), and its headers keep the compiler's default. Build flags are per target, never
+# global, so godot-cpp's own compiler settings stay untouched.
+if(MSVC)
+	string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+	set(XENO_CORE_PUBLIC_FLAGS /EHs-c- /utf-8 /permissive- /MP /Z7)
+	set(XENO_CORE_PRIVATE_FLAGS /GR- /W4 /WX)
+	set(XENO_NO_RTTI_FLAGS /GR-)
+	set(XENO_BRIDGE_FLAGS /W3 /MP)
+	set(XENO_BRIDGE_LINK_FLAGS /DEBUG /OPT:REF /OPT:ICF)
+	set(XENO_EXCEPTIONS_DEFINITION _HAS_EXCEPTIONS=0)
+	set(XENO_THREADS "")
+else()
+	set(XENO_CORE_PUBLIC_FLAGS -fno-exceptions)
+	set(XENO_CORE_PRIVATE_FLAGS -fno-rtti -Wall -Wextra)
+	set(XENO_NO_RTTI_FLAGS -fno-rtti)
+	set(XENO_BRIDGE_FLAGS -Wall -Wextra)
+	set(XENO_BRIDGE_LINK_FLAGS "")
+	set(XENO_EXCEPTIONS_DEFINITION "")
+	find_package(Threads REQUIRED)
+	set(XENO_THREADS Threads::Threads)
+endif()
+
+if(XENO_BUILD_BRIDGE)
+	add_subdirectory(godot-cpp)
+endif()
 
 # WeltallCore as weltall/Tests/CMakeLists.txt builds it (no exceptions, no RTTI, warnings as errors), here with
 # godot-cpp's static CRT so the two link together.
 set(WELTALL "${CMAKE_CURRENT_SOURCE_DIR}/../weltall")
-string(REGEX REPLACE "/EH[a-z]+" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 file(GLOB_RECURSE CORE_SOURCES CONFIGURE_DEPENDS "${WELTALL}/Source/WeltallCore/Private/*.cpp")
 add_library(WeltallCore STATIC ${CORE_SOURCES} "${WELTALL}/Tests/Support/NewGameParty.cpp")
 target_include_directories(WeltallCore PUBLIC "${WELTALL}/Source/WeltallCore/Public" "${WELTALL}/Tests" PRIVATE "${WELTALL}/Source/WeltallCore/Private")
-# No RTTI stays the core's own (and the session's, which only talks to it): godot-cpp's classes need RTTI (Wrapped uses dynamic_cast).
-target_compile_options(WeltallCore PUBLIC /EHs-c- /utf-8 /permissive- /MP /Z7 PRIVATE /GR- /W4 /WX)
-set_source_files_properties(src/xeno_session.cpp src/xeno_translation.cpp src/xeno_discs.cpp PROPERTIES COMPILE_OPTIONS /GR-)
+target_compile_options(WeltallCore PUBLIC ${XENO_CORE_PUBLIC_FLAGS} PRIVATE ${XENO_CORE_PRIVATE_FLAGS})
+set_source_files_properties(src/xeno_session.cpp src/xeno_translation.cpp src/xeno_discs.cpp PROPERTIES COMPILE_OPTIONS "${XENO_NO_RTTI_FLAGS}")
 # The session reads the core's own layout of the game state's records (Game/GameStateLayout.h, a header of its private sources).
 set_property(SOURCE src/xeno_session.cpp APPEND PROPERTY INCLUDE_DIRECTORIES "${WELTALL}/Source/WeltallCore/Private")
-target_compile_definitions(WeltallCore PUBLIC _HAS_EXCEPTIONS=0 WELTALLCORE_API=)
+target_compile_definitions(WeltallCore PUBLIC ${XENO_EXCEPTIONS_DEFINITION} WELTALLCORE_API=)
 
-# bc7decomp (MIT or public domain, third_party/bc7decomp/SOURCE.txt) decodes the pack's BC7 pictures.
-add_library(xeno_bridge SHARED src/register_types.cpp src/xeno_core.cpp src/xeno_session.cpp src/xeno_translation.cpp src/xeno_discs.cpp third_party/bc7decomp/bc7decomp.cpp)
-target_link_libraries(xeno_bridge PRIVATE godot::cpp WeltallCore)
-target_compile_options(xeno_bridge PRIVATE /W3 /MP)
-# Symbols in Release too (/Z7 in the objects, the PDB beside the build): crashes inside Godot need them.
-target_link_options(xeno_bridge PRIVATE /DEBUG /OPT:REF /OPT:ICF)
-# XENO_BIN: where the DLL goes (a second build folder can put it into a copy of game/ while the game runs from game/).
-set(XENO_BIN "${CMAKE_CURRENT_SOURCE_DIR}/../game/bin" CACHE PATH "Where xeno_bridge.dll is written")
-set(BIN "${XENO_BIN}")
-set_target_properties(xeno_bridge PROPERTIES RUNTIME_OUTPUT_DIRECTORY_RELEASE "${BIN}" RUNTIME_OUTPUT_DIRECTORY_DEBUG "${BIN}"
-	RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${BIN}" PDB_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/pdb")
+if(XENO_BUILD_BRIDGE)
+	# bc7decomp (MIT or public domain, third_party/bc7decomp/SOURCE.txt) decodes the pack's BC7 pictures.
+	add_library(xeno_bridge SHARED src/register_types.cpp src/xeno_core.cpp src/xeno_session.cpp src/xeno_translation.cpp src/xeno_discs.cpp third_party/bc7decomp/bc7decomp.cpp)
+	target_link_libraries(xeno_bridge PRIVATE godot::cpp WeltallCore ${XENO_THREADS})
+	target_compile_options(xeno_bridge PRIVATE ${XENO_BRIDGE_FLAGS})
+	# Symbols in Release too (/Z7 in the objects, the PDB beside the build): crashes inside Godot need them.
+	target_link_options(xeno_bridge PRIVATE ${XENO_BRIDGE_LINK_FLAGS})
+	# XENO_BIN: where the library goes (a second build folder can put it into a copy of game/ while the game runs from game/).
+	set(XENO_BIN "${CMAKE_CURRENT_SOURCE_DIR}/../game/bin" CACHE PATH "Where xeno_bridge.dll / libxeno_bridge.so is written")
+	set(BIN "${XENO_BIN}")
+	# ELF shared libraries are LIBRARY artifacts, Windows DLLs are RUNTIME artifacts; stage both in XENO_BIN.
+	set_target_properties(xeno_bridge PROPERTIES
+		RUNTIME_OUTPUT_DIRECTORY_RELEASE "${BIN}" RUNTIME_OUTPUT_DIRECTORY_DEBUG "${BIN}"
+		RUNTIME_OUTPUT_DIRECTORY_RELWITHDEBINFO "${BIN}"
+		LIBRARY_OUTPUT_DIRECTORY_RELEASE "${BIN}" LIBRARY_OUTPUT_DIRECTORY_DEBUG "${BIN}"
+		LIBRARY_OUTPUT_DIRECTORY_RELWITHDEBINFO "${BIN}")
+	if(MSVC)
+		set_target_properties(xeno_bridge PROPERTIES PDB_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/pdb")
+	endif()
+endif()
 
 # The session alone, without Godot: what goes wrong in the core shows here first. (Every target with the session has the
 # disc survey too: the session's drive finds the other disc by content, xeno_discs.cpp.)
@@ -77,7 +115,7 @@ target_link_libraries(story_states PRIVATE WeltallCore)
 add_executable(sprite_coverage src/sprite_coverage.cpp src/xeno_session.cpp src/xeno_translation.cpp src/xeno_discs.cpp)
 target_link_libraries(sprite_coverage PRIVATE WeltallCore)
 
-# The mod folder's start-up check (its batch file runs it): the disc images found by content, said in Russian.
+# The mod folder's start-up check (its launcher runs it): the disc images found by content, said in Russian.
 add_executable(xeno_check src/xeno_check.cpp src/xeno_discs.cpp src/xeno_translation.cpp)
 target_link_libraries(xeno_check PRIVATE WeltallCore)
 
