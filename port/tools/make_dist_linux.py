@@ -1,21 +1,29 @@
 """The Linux mod folder for another PC, built from the development tree by one command:
 
-    python3 port/tools/make_dist_linux.py [out folder]        (default: dist/XenogearsHD-linux)
+    XENO_EXPORT=<export folder> python3 port/tools/make_dist_linux.py [out folder]
+                                                        (default: dist/XenogearsHD-linux)
 
 What goes in (nothing of it into git: dist/ is ignored):
   play.sh                     the launcher (POSIX sh), from mod/
-  engine/                     the Godot 4.7.2 Linux binary (XENO_ENGINE, default tools/godot/Godot_v4.7.2-stable_linux.x86_64)
-                              and xeno_check (XENO_CHECK, default bridge/build/Release/xeno_check or bridge/build/xeno_check)
-  game/                       the Godot project without its .godot cache, with bin/libxeno_bridge.so
-                              (XENO_BRIDGE, default bridge/build/libxeno_bridge.so)
+  engine/                     XENO_EXPORT (a release build: the exported executable, its .pck and the
+                              extension library beside it) and xeno_check (XENO_CHECK). Without
+                              XENO_EXPORT the editor binary (XENO_ENGINE) goes in and the project in game/,
+                              which is a development folder, not a release.
+  game/                       only for a development folder: the Godot project with bin/libxeno_bridge.so
+                              (XENO_BRIDGE)
   data/                       data/sprite_alias_table.csv (the pack's pictures found by content, hashes only)
   Games/                      notes only: the player's own disc images go here
-  pack/                       left out by default; XENO_PACK=<folder> copies the player's HD pack in (read-only)
+  pack/                       left out by default; XENO_PACK=<folder> copies the player's HD pack in
   saves/, states/, reports/, logs/   empty; made on the first run
   README.txt, LICENSES/       what this is, and the licences of everything inside
 
 The archive is XenogearsHD-linux-x86_64.tar.gz beside the folder, with a .sha256 file. Nothing of the
 game (disc images, memory cards, saves, states, the alias index's original texels) is ever included.
+
+A release export is made with the release target of godot-cpp (the engine loads its .release entry):
+
+    cmake -S port/bridge -B build -DCMAKE_BUILD_TYPE=Release -DGODOTCPP_TARGET=template_release ...
+    <godot editor> --headless --path port/game --export-release "Linux" <export>/XenogearsHD.x86_64
 """
 import hashlib
 import os
@@ -63,7 +71,13 @@ def main() -> None:
         # A release is staged into a fresh folder; never mirror over an old one (it may hold a player's saves).
         sys.exit(f"{out} exists: remove it first (a release is staged into an empty folder)")
     engine = environment_path("XENO_ENGINE", GODOT_DEFAULT)
-    bridge = environment_path("XENO_BRIDGE", ROOT / "bridge" / "build" / "libxeno_bridge.so")
+    export = Path(os.environ["XENO_EXPORT"]).resolve() if os.environ.get("XENO_EXPORT") else None
+    if export is not None:
+        if not export.is_dir():
+            sys.exit(f"no export folder at {export}")
+        exported = sorted(export.glob("*.pck"))
+        if len(exported) != 1 or not exported[0].with_suffix(".x86_64").exists():
+            sys.exit(f"{export} must hold one exported game: <name>.pck and <name>.x86_64 beside it")
     check = environment_path("XENO_CHECK", ROOT / "bridge" / "build" / "Release" / "xeno_check"
                              if (ROOT / "bridge" / "build" / "Release" / "xeno_check").exists()
                              else ROOT / "bridge" / "build" / "xeno_check")
@@ -80,17 +94,29 @@ def main() -> None:
     (out / "play.sh").write_text(text, encoding="utf-8", newline="\n")
     os.chmod(out / "play.sh", 0o755)
 
-    copy(engine, out / "engine" / engine.name)
-    os.chmod(out / "engine" / engine.name, 0o755)
-    copy(check, out / "engine" / "xeno_check")
-    os.chmod(out / "engine" / "xeno_check", 0o755)
-
-    game = out / "game"
-    game.mkdir()
-    for name in GAME_FILES:
-        copy(ROOT / "game" / name, game / name)
-    shutil.copytree(ROOT / "game" / "shaders", game / "shaders")
-    copy(bridge, game / "bin" / "libxeno_bridge.so")
+    engine_dir = out / "engine"
+    engine_dir.mkdir()
+    if export is not None:
+        # The exported release: executable, its pack, and the extension library the export placed beside it.
+        for item in sorted(export.iterdir()):
+            if item.is_file() and item.suffix in (".x86_64", ".pck", ".so"):
+                copy(item, engine_dir / item.name)
+                if item.suffix == ".x86_64":
+                    os.chmod(engine_dir / item.name, 0o755)
+        if not any(engine_dir.glob("*.so")):
+            sys.exit(f"{export} holds no extension library: export with the .gdextension inside the project")
+    else:
+        copy(engine, engine_dir / engine.name)
+        os.chmod(engine_dir / engine.name, 0o755)
+        bridge = environment_path("XENO_BRIDGE", ROOT / "bridge" / "build" / "libxeno_bridge.so")
+        game = out / "game"
+        game.mkdir()
+        for name in GAME_FILES:
+            copy(ROOT / "game" / name, game / name)
+        shutil.copytree(ROOT / "game" / "shaders", game / "shaders")
+        copy(bridge, game / "bin" / "libxeno_bridge.so")
+    copy(check, engine_dir / "xeno_check")
+    os.chmod(engine_dir / "xeno_check", 0o755)
 
     copy(ROOT / "data" / "sprite_alias_table.csv", out / "data" / "sprite_alias_table.csv")
     (out / "Games").mkdir()

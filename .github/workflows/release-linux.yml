@@ -1,0 +1,133 @@
+name: release-linux
+
+# A tag named like 1.6-linux builds the exported Linux game from that tag and publishes it as a GitHub
+# release: the portable folder, its archive and the checksum. No disc image, no HD pack, no saves.
+#
+#   git tag -a 1.6-linux -m "Xenogears HD 1.6-linux: native Linux build"
+#   git push origin 1.6-linux
+#
+# The build runs on Ubuntu 24.04 (glibc 2.39), which is the ABI floor the release targets, and uses the
+# release target of godot-cpp: an exported game loads its .release entry, and a library built for the
+# debug target writes out of bounds there (valgrind: invalid writes in ClassDB registration).
+
+on:
+  push:
+    tags: ['*-linux']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  WELTALL_REPO: https://github.com/Roman215/Weltall.git
+  WELTALL_COMMIT: 03452af61707b574c310cad2ba057d3577d10a30
+  WELTALL_TREE: e9ca8c6fcd40e023a0bfdfd3a039c343bcb66e9a
+  GODOT_CPP_REPO: https://github.com/godotengine/godot-cpp.git
+  GODOT_CPP_BRANCH: godot-4.5-stable
+  GODOT_ZIP: Godot_v4.7.2-stable_linux.x86_64.zip
+  GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+  TEMPLATES_TPZ: Godot_v4.7.2-stable_export_templates.tpz
+  TEMPLATES_SHA256: f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011
+
+jobs:
+  release:
+    name: Build and release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3 unzip
+
+      - name: Fetch the pinned sources
+        run: |
+          set -euo pipefail
+          git clone --branch v1.0.3 "$WELTALL_REPO" port/weltall
+          git -C port/weltall checkout "$WELTALL_COMMIT"
+          git -C port/weltall -c user.name=ci -c user.email=ci@example.invalid am "$GITHUB_WORKSPACE"/port/patches/weltall/*.patch
+          test "$(git -C port/weltall rev-parse HEAD^{tree})" = "$WELTALL_TREE"
+          git clone --depth 1 --branch "$GODOT_CPP_BRANCH" "$GODOT_CPP_REPO" port/bridge/godot-cpp
+
+      - name: Download Godot 4.7.2 and its export templates
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable"
+          curl -fL --retry 3 -o "$RUNNER_TEMP/$GODOT_ZIP" "$base/$GODOT_ZIP"
+          echo "$GODOT_SHA256  $RUNNER_TEMP/$GODOT_ZIP" | sha256sum -c -
+          curl -fL --retry 3 -o "$RUNNER_TEMP/$TEMPLATES_TPZ" "$base/$TEMPLATES_TPZ"
+          echo "$TEMPLATES_SHA256  $RUNNER_TEMP/$TEMPLATES_TPZ" | sha256sum -c -
+          mkdir -p tools/godot
+          unzip -q "$RUNNER_TEMP/$GODOT_ZIP" -d tools/godot
+          templates="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$templates"
+          unzip -j -q "$RUNNER_TEMP/$TEMPLATES_TPZ" 'templates/linux_release.x86_64' 'templates/linux_debug.x86_64' -d "$templates"
+          ls -l tools/godot "$templates"
+
+      - name: Configure
+        run: |
+          cmake -S port/bridge -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGODOTCPP_TARGET=template_release \
+            -DXENO_BIN="$PWD/port/game/bin"
+
+      - name: Build (bridge, tools, disc checker)
+        run: cmake --build build --parallel "$(nproc)"
+
+      - name: Export the game
+        run: |
+          set -euo pipefail
+          godot="$PWD/tools/godot/Godot_v4.7.2-stable_linux.x86_64"
+          "$godot" --headless --import --path port/game > import.log 2>&1 || true
+          test -f port/game/.godot/extension_list.cfg
+          mkdir -p export
+          "$godot" --headless --path port/game --export-release "Linux" "$PWD/export/XenogearsHD.x86_64"
+          ls -l export
+
+      - name: Stage the portable folder and archive
+        run: |
+          set -euo pipefail
+          XENO_EXPORT="$PWD/export" \
+          XENO_ENGINE="$PWD/tools/godot/Godot_v4.7.2-stable_linux.x86_64" \
+          XENO_CHECK="$PWD/build/xeno_check" \
+            python3 port/tools/make_dist_linux.py dist/XenogearsHD-linux
+          ls -l dist
+
+      - name: Write the release notes
+        run: |
+          set -euo pipefail
+          sums=$(sha256sum dist/*.tar.gz | cut -d' ' -f1)
+          cat > release-notes.md <<EOF
+          Native **Linux x86_64** build of Xenogears HD, from the tag \`$GITHUB_REF_NAME\`.
+
+          The archive holds the game only: no disc image and no HD texture pack (both are yours). You need a
+          Vulkan driver and your own image of Xenogears disc 1 (BIN+CUE or CHD).
+
+          1. Unpack the archive anywhere **you can write to**.
+          2. Put your disc image into \`Games/\`.
+          3. Run \`./play.sh\`. The HD pack, if you have it, goes into \`pack/\` (the \`.bc7\` files directly inside).
+
+          Keys, folders, saves and troubleshooting are in \`README.txt\` inside the archive.
+
+          SHA-256 of \`$(basename dist/*.tar.gz)\`: \`$sums\`
+
+          Built from this tag on Ubuntu 24.04 (glibc 2.39 floor), Godot 4.7.2 (Forward+, Vulkan), the bridge
+          against godot-cpp 4.5 with Weltall v1.0.3 plus \`port/patches/weltall/\`.
+
+          Co-Authored-By: DeepSeek Flash <noreply@deepseek.com>
+          EOF
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Xenogears HD $GITHUB_REF_NAME (Linux x86_64)" \
+            --notes-file release-notes.md \
+            dist/*.tar.gz dist/*.tar.gz.sha256

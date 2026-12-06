@@ -17,10 +17,10 @@ You need:
 2. Put your disc image into `Games/`.
 3. Run `./play.sh` from a terminal (or make a desktop shortcut to it).
 
-The first run imports the Godot project once (headless, a few seconds) and then starts the game.
-On the very first import the engine may end with a segmentation fault **after** writing its cache —
-this is the same quirk the Windows release documents (exit code 139 there); `play.sh` checks that the
-cache was written and starts the game anyway. A second import exits cleanly.
+This is an exported release build: it starts straight away, with no import step and no debug engine.
+(A development tree staged with the script instead runs Godot's editor binary over `game/` and imports
+it once; on that first import the engine can end with a fault after writing its cache — the same quirk
+the Windows release documents as exit code 139 — and `play.sh` recovers from it.)
 
 Command line: `./play.sh ui=en` (or `ui=ru`) chooses the mod's own language for that run. Everything
 after the script's name is passed to the game: `map=4`, `boot=1`, `hd=0` (no HD pack), `log=1`,
@@ -66,8 +66,8 @@ triggers are L2 / R2, Start / Back are Start / Select.
 | `saves/` | the game's own saves (the File screen, Continue) |
 | `states/` | F5 quick-save states |
 | `reports/` | F6 frame reports |
-| `logs/` | `godot.log` (the game), `import.log` (the first-run import) |
-| `game/.godot/` | Godot's import cache; delete it to force a clean import |
+| `logs/` | `godot.log` (the game); in a development folder also `import.log` |
+| `engine/` | `XenogearsHD.x86_64` (release engine), `XenogearsHD.pck`, `libxeno_bridge.so`, `xeno_check` |
 
 The mod's own lines (the F1 panel, notes, the title) are English or Russian: `ui=en` / `ui=ru` on the
 command line, the F1 panel's Language button, or else chosen from your disc and your desktop's locale.

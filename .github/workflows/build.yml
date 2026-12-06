@@ -1,9 +1,7 @@
 name: build
 
-# Linux is built on every push and pull request; the Windows build is run from "Run workflow"
-# (targets: windows or both), because it needs a Windows runner and is slower. Choosing
-# "linux" builds only Linux: the same tree, no Windows job.
-
+# Manual only: this fork exists to carry the Linux port back upstream, so pushes and pull requests
+# start nothing here. Run it from Actions -> build -> Run workflow (targets: linux / windows / both).
 on:
   workflow_dispatch:
     inputs:
@@ -12,9 +10,6 @@ on:
         type: choice
         options: [both, linux, windows]
         default: both
-  push:
-    branches: [main, 'linux*']
-  pull_request:
 
 concurrency:
   group: build-${{ github.ref }}
@@ -58,6 +53,7 @@ jobs:
         run: |
           cmake -S port/bridge -B build -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DGODOTCPP_TARGET=template_release \
             -DXENO_BIN="$PWD/stage/bin"
 
       - name: Build (bridge, tools, disc checker)

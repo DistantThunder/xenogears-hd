@@ -43,9 +43,16 @@ Inside `port/`, both git-ignored, exactly as on Windows:
 
 ```
 cd port/bridge
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DXENO_BIN="$PWD/../game/bin"
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DGODOTCPP_TARGET=template_release -DXENO_BIN="$PWD/../game/bin"
 cmake --build build -j"$(nproc)"
 ```
+
+**The target matters.** An exported release loads the `.release` entry of `xeno.gdextension`, and a
+library built for godot-cpp's default `template_debug` is not interchangeable there: in the release
+template it writes past its objects during `ClassDB` registration (valgrind shows the invalid writes,
+and glibc aborts at exit with `free(): invalid next size`). Build anything that will be exported with
+`-DGODOTCPP_TARGET=template_release`; the project warns when a Release build mixes the two.
 
 Outputs:
 
@@ -75,17 +82,47 @@ The first import writes `game/.godot/extension_list.cfg` and can then end with a
 (the Windows release documents the same behaviour as exit code 139); the cache is complete and the
 next start loads normally. `play.sh` treats a written cache as a successful import.
 
-## The release folder
+## A release: export the game, then stage the folder
+
+A release is an **exported** game (a release-template engine binary plus its `.pck`), not the editor
+binary with the project folder. The editor binary is a debug build (`OS.is_debug_build()` is true), and
+its project import step would have to run on the player's machine.
 
 ```
-XENO_ENGINE=<Godot binary> XENO_BRIDGE=port/bridge/build/libxeno_bridge.so \
-XENO_CHECK=port/bridge/build/xeno_check \
+godot=tools/godot/Godot_v4.7.2-stable_linux.x86_64
+"$godot" --headless --import --path port/game                  # first import; may fault after the cache is written
+"$godot" --headless --path port/game --export-release "Linux" export/XenogearsHD.x86_64
+```
+
+The export needs `port/game/export_presets.cfg` (in the repository) and Godot's Linux export templates
+in `~/.local/share/godot/export_templates/4.7.2.stable/` (`linux_release.x86_64` at least; they come
+from `Godot_v4.7.2-stable_export_templates.tpz`). It writes `XenogearsHD.x86_64`, `XenogearsHD.pck` and
+`libxeno_bridge.so` (the export places the extension library beside the executable).
+
+```
+XENO_EXPORT=$PWD/export XENO_ENGINE="$PWD/$godot" XENO_CHECK=port/bridge/build/xeno_check \
 python3 port/tools/make_dist_linux.py dist/XenogearsHD-linux
 ```
 
-stages the Linux folder and writes `XenogearsHD-linux-x86_64.tar.gz` plus its `.sha256` beside it.
-`XENO_PACK=<pack folder>` copies a player's HD pack in; the default release has none (the game runs
-with the original textures, and the pack can be dropped into `pack/` later).
+stages the portable folder (no project sources: `engine/` holds the executable, its pack and the
+library) and writes `XenogearsHD-linux-x86_64.tar.gz` plus its `.sha256`. `XENO_PACK=<folder>` copies
+a player's HD pack in; releases have none. Without `XENO_EXPORT` the script stages a development folder
+with the editor binary and `game/`.
+
+## Releasing
+
+`.github/workflows/release-linux.yml` builds and publishes a release when a tag named `*-linux` is
+pushed, e.g.:
+
+```
+git tag -a 1.6-linux -m "Xenogears HD 1.6-linux: native Linux build"
+git push origin 1.6-linux
+```
+
+It downloads and checksums Godot 4.7.2 and its export templates, builds with
+`-DGODOTCPP_TARGET=template_release`, exports the game, stages the archive, and creates the GitHub
+release with `XenogearsHD-linux-x86_64.tar.gz` and its `.sha256`. The workflow needs the repository's
+workflow token to be able to write releases (`Contents: read and write`).
 
 ## Reproducible builds in a container
 

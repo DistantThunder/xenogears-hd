@@ -39,6 +39,13 @@ if(XENO_BUILD_BRIDGE)
 	add_subdirectory(godot-cpp)
 endif()
 
+# A release export loads the .release entry of xeno.gdextension with the release template of the engine.
+# godot-cpp's default target is template_debug, and the two are not interchangeable for a release export
+# (a template_debug library writes past its objects in ClassDB registration there); say so when it is mixed.
+if(XENO_BUILD_BRIDGE AND CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT GODOTCPP_TARGET STREQUAL "template_release")
+	message(WARNING "godot-cpp target is ${GODOTCPP_TARGET}: build with -DGODOTCPP_TARGET=template_release for a release export (see docs/BUILD_LINUX.md).")
+endif()
+
 # WeltallCore as weltall/Tests/CMakeLists.txt builds it (no exceptions, no RTTI, warnings as errors), here with
 # godot-cpp's static CRT so the two link together.
 set(WELTALL "${CMAKE_CURRENT_SOURCE_DIR}/../weltall")
