@@ -26,6 +26,7 @@ port/bridge/godot-cpp/
 port/games_ru/
 
 # Build output
+dist/
 build/
 port/bridge/build*/
 port/game/bin/

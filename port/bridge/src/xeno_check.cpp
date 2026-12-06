@@ -1,7 +1,8 @@
 // The mod folder's start-up check, for its batch file (a batch cannot look inside a disc image): the disc images in
 // <root>\Games found by their content (SurveyDiscs, as the game finds them, lang=auto), the HD pack's folder, and the
-// batch's own lines, all said in Russian or English (the shell's rule, ChooseLanguage) through the console's
-// wide-character API (any code page), or as UTF-8 when the output is redirected to a file.
+// batch's own lines, all said in Russian or English (the shell's rule, ChooseLanguage) as UTF-8: on Windows through
+// the console's wide-character API (any code page) or as UTF-8 when the output is redirected to a file; on Linux and
+// macOS as UTF-8 straight to the terminal.
 //
 //   xeno_check check <root> [ui=ru|en] [...]   what the game will play; exit code 0 Russian, 1 English, 2 nothing playable
 //   xeno_check say <line> [arg...] [game=ru|en] [ui=ru|en] [...]
@@ -15,8 +16,10 @@
 #include "Media/CdImage.h"
 #include "Media/Iso9660.h"
 
+#ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
+#endif
 
 #include <algorithm>
 #include <cstdio>
@@ -63,9 +66,11 @@ namespace
 										 "the image everything was checked with: xenogears_rus_xz2.BIN (+ .CUE), 688,726,752 bytes,\n"
 										 "     SHA-1 40f9437e4201d3dbc3402f126277461051ec9596"};
 
-	/** Text to the console: wide characters when it is one, UTF-8 bytes when the output goes to a file or a pipe. */
+	/** Text to the console: wide characters when it is one, UTF-8 bytes when the output goes to a file or a pipe
+	 *  (Windows); UTF-8 bytes to the terminal (Linux, macOS). */
 	void Say(std::string_view Utf8)
 	{
+#ifdef _WIN32
 		const HANDLE Out = GetStdHandle(STD_OUTPUT_HANDLE);
 		DWORD Mode = 0;
 		if (GetConsoleMode(Out, &Mode))
@@ -81,11 +86,19 @@ namespace
 			DWORD Written = 0;
 			WriteFile(Out, Utf8.data(), static_cast<DWORD>(Utf8.size()), &Written, nullptr);
 		}
+#else
+		std::fwrite(Utf8.data(), 1, Utf8.size(), stdout);
+		std::fflush(stdout);
+#endif
 	}
 
 	void SayLine(const std::string& Utf8 = {})
 	{
+#ifdef _WIN32
 		Say(Utf8 + "\r\n");
+#else
+		Say(Utf8 + "\n");
+#endif
 	}
 
 	std::string Text(const std::filesystem::path& Path)
@@ -94,18 +107,21 @@ namespace
 		return std::string(Name.begin(), Name.end());
 	}
 
-	/** A command-line argument (wide, as Windows gives it) as a path. */
-	std::filesystem::path PathArgument(const wchar_t* Argument)
-	{
-		return std::filesystem::path(Argument);
-	}
-
+#ifdef _WIN32
+	/** A wide command-line argument (as Windows gives it) in UTF-8. */
 	std::string Utf8Of(const wchar_t* Wide)
 	{
 		const int Length = WideCharToMultiByte(CP_UTF8, 0, Wide, -1, nullptr, 0, nullptr, nullptr);
 		std::string Out(static_cast<std::size_t>(std::max(Length - 1, 0)), '\0');
 		WideCharToMultiByte(CP_UTF8, 0, Wide, -1, Out.data(), Length, nullptr, nullptr);
 		return Out;
+	}
+#endif
+
+	/** A command-line argument, in UTF-8 (the same on every system), as a path. */
+	std::filesystem::path PathArgument(const std::string& Argument)
+	{
+		return std::filesystem::u8path(Argument);
 	}
 
 	bool StartsWith(const std::string& Text, std::string_view Prefix)
@@ -114,12 +130,12 @@ namespace
 	}
 
 	/** The value of <key>=<value> among the arguments after the command's first (the last one given), "" if none. */
-	std::string Option(int Count, wchar_t** Arguments, std::string_view Key)
+	std::string Option(const std::vector<std::string>& Arguments, std::string_view Key)
 	{
 		std::string Found;
-		for (int Index = 3; Index < Count; ++Index)
+		for (std::size_t Index = 3; Index < Arguments.size(); ++Index)
 		{
-			const std::string Argument = Utf8Of(Arguments[Index]);
+			const std::string& Argument = Arguments[Index];
 			if (StartsWith(Argument, Key))
 			{
 				Found = Argument.substr(Key.size());
@@ -129,12 +145,22 @@ namespace
 	}
 
 	/** The shell's rule (main.gd _choose_ui) without the player's choice kept by the game: ui=ru|en; else Russian where the
-	 *  Russian translation's disc 1 is played or Windows' own language (GetUserDefaultUILanguage) is Russian; else English. */
-	void ChooseLanguage(int Count, wchar_t** Arguments, bool RussianGame)
+	 *  Russian translation's disc 1 is played or the system's own language is Russian (Windows' UI language; the POSIX
+	 *  locale's LC_ALL / LC_MESSAGES / LANG); else English. */
+	void ChooseLanguage(const std::vector<std::string>& Arguments, bool RussianGame)
 	{
-		const std::string Ui = Option(Count, Arguments, "ui=");
-		const bool WindowsRussian = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
-		InEnglish = Ui == "en" || (Ui != "ru" && !RussianGame && !WindowsRussian);
+		const std::string Ui = Option(Arguments, "ui=");
+#ifdef _WIN32
+		const bool SystemRussian = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_RUSSIAN;
+#else
+		const char* Locale = std::getenv("LC_ALL");
+		if (Locale == nullptr || *Locale == '\0')
+			Locale = std::getenv("LC_MESSAGES");
+		if (Locale == nullptr || *Locale == '\0')
+			Locale = std::getenv("LANG");
+		const bool SystemRussian = Locale != nullptr && std::string_view(Locale).rfind("ru", 0) == 0;
+#endif
+		InEnglish = Ui == "en" || (Ui != "ru" && !RussianGame && !SystemRussian);
 	}
 
 	/** Why an image is not played (Weltall's notes and the bridge's, FGameLibrary / SurveyDiscs). */
@@ -183,7 +209,7 @@ namespace
 		return Note;
 	}
 
-	int Check(const std::filesystem::path& Root, int Count, wchar_t** Arguments)
+	int Check(const std::filesystem::path& Root, const std::vector<std::string>& Arguments)
 	{
 		const std::filesystem::path Games = Root / "Games";
 		std::error_code Error;
@@ -194,7 +220,7 @@ namespace
 		const Xeno::FDiscSurvey Survey = Xeno::SurveyDiscs(Games);
 		const std::filesystem::path Russian1 = Survey.First(Xeno::EDiscKind::RussianDisc1);
 		const std::filesystem::path Usa1 = Survey.First(Xeno::EDiscKind::UsaDisc1);
-		ChooseLanguage(Count, Arguments, !Russian1.empty());
+		ChooseLanguage(Arguments, !Russian1.empty());
 		int Verdict = Nothing;
 		SayLine(L({"Xenogears HD — проверка перед запуском", "Xenogears HD: pre-launch check"}));
 		SayLine(L({"Папка с образами дисков: ", "The disc images folder: "}) + Text(Games));
@@ -288,12 +314,12 @@ namespace
 		return Verdict;
 	}
 
-	int SayLineOf(int Count, wchar_t** Arguments)
+	int SayLineOf(const std::vector<std::string>& Arguments)
 	{
-		const std::string Line = Utf8Of(Arguments[2]);
-		const std::string First = Count > 3 ? Utf8Of(Arguments[3]) : std::string();
-		const std::string Second = Count > 4 ? Utf8Of(Arguments[4]) : std::string();
-		ChooseLanguage(Count, Arguments, Option(Count, Arguments, "game=") == "ru");
+		const std::string Line = Arguments[2];
+		const std::string First = Arguments.size() > 3 ? Arguments[3] : std::string();
+		const std::string Second = Arguments.size() > 4 ? Arguments[4] : std::string();
+		ChooseLanguage(Arguments, Option(Arguments, "game=") == "ru");
 		if (Line == "firstrun")
 		{
 			SayLine(L({"Первый запуск: игра готовится к работе (это делается один раз, около минуты)...",
@@ -343,20 +369,39 @@ namespace
 	}
 }
 
-int wmain(int Count, wchar_t** Arguments)
+int Main(const std::vector<std::string>& Arguments)
 {
-	if (Count >= 3 && std::wstring_view(Arguments[1]) == L"check")
+	const std::size_t Count = Arguments.size();
+	if (Count >= 3 && Arguments[1] == "check")
 	{
-		return Check(PathArgument(Arguments[2]), Count, Arguments);
+		return Check(PathArgument(Arguments[2]), Arguments);
 	}
-	if (Count >= 3 && std::wstring_view(Arguments[1]) == L"say")
+	if (Count >= 3 && Arguments[1] == "say")
 	{
-		return SayLineOf(Count, Arguments);
+		return SayLineOf(Arguments);
 	}
-	if (Count >= 3 && std::wstring_view(Arguments[1]) == L"image")
+	if (Count >= 3 && Arguments[1] == "image")
 	{
 		return DescribeImage(PathArgument(Arguments[2]));
 	}
 	SayLine("xeno_check check <root> [ui=ru|en] | say <line> [args] [game=ru|en] [ui=ru|en] | image <file>");
 	return Misused;
 }
+
+#ifdef _WIN32
+int wmain(int Count, wchar_t** Wide)
+{
+	std::vector<std::string> Arguments;
+	Arguments.reserve(static_cast<std::size_t>(Count));
+	for (int Index = 0; Index < Count; ++Index)
+	{
+		Arguments.push_back(Utf8Of(Wide[Index]));
+	}
+	return Main(Arguments);
+}
+#else
+int main(int Count, char** Narrow)
+{
+	return Main(std::vector<std::string>(Narrow, Narrow + Count));
+}
+#endif

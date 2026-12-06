@@ -520,7 +520,7 @@ func _ready() -> void:
 		if translation.is_empty() and String(survey.get("usa_disc_1", "")).is_empty():
 			# No disc open: the shell's language by Windows' alone.
 			_choose_ui(args, "")
-			_fail_in_window(_t("В папке с образами нет диска 1 Xenogears: ни русского перевода, ни американского (USA).\n%s\n\nПоложите туда образ (BIN+CUE или CHD) и запустите игру снова. Подробнее — в ПРОЧТИ.txt.") % games.replace("/", "\\"))
+			_fail_in_window(_t("В папке с образами нет диска 1 Xenogears: ни русского перевода, ни американского (USA).\n%s\n\nПоложите туда образ (BIN+CUE или CHD) и запустите игру снова. Подробнее — в ПРОЧТИ.txt.") % _path_text(games))
 			return
 	elif lang == "ru":
 		translation = _from_root(args.get("rus", RUSSIAN_DISC))
@@ -1468,7 +1468,7 @@ func _follow_disc(info: Dictionary) -> void:
 			print("xeno: disc %d found" % disc_noted)
 			_show_note(_t("Диск %d найден — нажмите «подтвердить» (X), и игра пойдёт дальше") % disc_noted)
 	else:
-		var folder: String = String(info.get("disc_wanted_folder", "")).replace("/", "\\")
+		var folder: String = _path_text(String(info.get("disc_wanted_folder", "")))
 		disc_note_of = [wanted, info.get("disc_wanted_kind", "") == "rus", folder]
 		_say_disc_wanted()
 		print("xeno: disc %d wanted in %s" % [wanted, folder])
@@ -1843,7 +1843,7 @@ func _frame_report() -> void:
 	lines.append("build: %s" % _build_commit())
 	lines.append("text: %s, disc: %s" % [core.language(), disc_played])
 	# The disc in the drive (the second once the story or a save of it took it) and one the game waits on, if any.
-	lines.append("drive: disc %d (%s, %s)%s" % [int(before.get("drive_disc", 0)), before.get("drive_disc_id", ""), String(before.get("drive_disc_file", "")).replace("/", "\\"),
+	lines.append("drive: disc %d (%s, %s)%s" % [int(before.get("drive_disc", 0)), before.get("drive_disc_id", ""), _path_text(String(before.get("drive_disc_file", ""))),
 		"; waiting on disc %d, not found in %s" % [int(before.get("disc_wanted", 0)), before.get("disc_wanted_folder", "")] if int(before.get("disc_wanted", 0)) > 0 else ""])
 	lines.append("settings: hd %s, sprites from the pack %s (F3 %s; pack %s, %d pictures, by content %s), light %s, dark places brightened %d (%s, F7), battle flashes %d (%s, F8), turbo %d (Tab adds x%d), hd_sync %s, palette hold %s, shell language %s (from %s)" % [hd, hd_sprites, HD_NAMES[_hd_level()], pack_path, core.pack_pictures(), alias_found if alias_on else "off", lit,
 		dark_level, DARK_NAMES[dark_level], flash_level, FLASH_NAMES[flash_level], turbo_rate, TURBO_KEY_RATE, hd_sync, "on" if core.palette_hold() else "off (palhold=0)", ui_lang, ui_from])
@@ -1947,6 +1947,11 @@ func _from_root(path: String) -> String:
 		return path
 	var base := root_folder if not root_folder.is_empty() else ProjectSettings.globalize_path("res://").path_join("..")
 	return base.path_join(path).simplify_path()
+
+
+## A path as it is shown to the player: Windows' separators on Windows, as the system gives it elsewhere.
+func _path_text(path: String) -> String:
+	return path.replace("/", "\\") if OS.get_name() == "Windows" else path
 
 
 ## The game could not start (no disc, an image the core refuses): said in the window, in plain words, until the player

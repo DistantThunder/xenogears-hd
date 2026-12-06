@@ -52,6 +52,13 @@ Put an image of your own disc 1 into the `Games` folder (BIN + CUE or CHD). Disc
 
 You need Windows 10 or 11 and a video card with Vulkan or DirectX 12. Nothing has to be installed. The keys are below; the rest is in `README.txt` inside the build. Building from source: [docs/BUILD.md](docs/BUILD.md).
 
+### Linux
+
+A native 64-bit Linux build is here too: extract it anywhere writable, put your disc image into
+`Games/` and run `./play.sh` (it needs a Vulkan driver; the HD pack goes into `pack/`). The same keys
+and the same folders apply; `docs/RUN_LINUX.md` has the details, and building it is
+[docs/BUILD_LINUX.md](docs/BUILD_LINUX.md).
+
 ## Controls
 
 | Key | What it does |
